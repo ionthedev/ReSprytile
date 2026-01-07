@@ -14,7 +14,6 @@ from sprytile_tools.tool_build import ToolBuild
 from sprytile_tools.tool_paint import ToolPaint
 
 import sprytile_preview
-import bgl
 # Shaders
 flat_vertex_shader = '''
     uniform mat4 u_modelViewProjectionMatrix;
@@ -997,30 +996,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         VIEW3D_OP_SprytileGui.draw_work_plane(projection_mat, grid_size, sprytile_data, cursor_loc, region, rv3d, middle_btn)
 
         # Setup GL for drawing the offscreen texture
-        #bgl.glActiveTexture(bgl.GL_TEXTURE0)
-        #bgl.glBindTexture(bgl.GL_TEXTURE_2D, VIEW3D_OP_SprytileGui.texture)
-
-        # Backup texture settings
-        old_mag_filter = bgl.Buffer(bgl.GL_INT, 1)
-        #bgl.glGetTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, old_mag_filter)
-
-        old_wrap_S = bgl.Buffer(bgl.GL_INT, 1)
-        old_wrap_T = bgl.Buffer(bgl.GL_INT, 1)
-
-        #bgl.glGetTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_S, old_wrap_S)
-        #bgl.glGetTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_T, old_wrap_T)
-
-        width, height = grid_size
-        pixels = width * height * array.array('f', [0.1, 0.2, 0.1, 1.0])
-        pixels = gpu.types.Buffer('FLOAT', width * height * 4, pixels)
-        texture = gpu.types.GPUTexture((width, height), format='RGBA16F', data=pixels)
-
-        # Set texture filter
-        #bgl.glTexParameteri(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, bgl.GL_NEAREST)
-        #bgl.glTexParameteri(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_S, bgl.GL_REPEAT)
-        #bgl.glTexParameteri(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_T, bgl.GL_REPEAT)
-       # bgl.glEnable(bgl.GL_TEXTURE_2D)
-        #bgl.glEnable(bgl.GL_BLEND)
+        # No longer need to manage texture state with bgl in Blender 5.0+
 
         # Draw the preview tile
         if middle_btn is False:
@@ -1029,23 +1005,12 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         # Calculate actual view size
         view_size = int(view_max.x - view_min.x), int(view_max.y - view_min.y)
 
-        # Save the original scissor box, and then set new scissor setting
-        #scissor_box = bgl.Buffer(bgl.GL_INT, [4])
-        #bgl.glGetIntegerv(bgl.GL_SCISSOR_BOX, scissor_box)
-        #bgl.glScissor(int(view_min.x) + scissor_box[0] - 1, int(view_min.y) + scissor_box[1] - 1, view_size[0] + 1, view_size[1] + 1)
-        #bgl.glEnable(bgl.GL_SCISSOR_TEST)
-
         # Draw the tile select UI
         VIEW3D_OP_SprytileGui.draw_tile_select_ui(projection_mat, view_min, view_max, view_size, VIEW3D_OP_SprytileGui.tex_size,
                                     grid_size, tile_sel, padding, margin, show_extra, is_pixel)
 
         # restore opengl defaults
-       # bgl.glScissor(scissor_box[0], scissor_box[1], scissor_box[2], scissor_box[3])
-        #bgl.glDisable(bgl.GL_SCISSOR_TEST)
-        gpu.state.line_width_set(1)# bgl.glLineWidth(1)
-        #bgl.glTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, old_mag_filter)
-        #bgl.glTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_S, old_wrap_S)
-        #bgl.glTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_T, old_wrap_T)
+        gpu.state.line_width_set(1)
 
         # Draw label
         font_id = 0
