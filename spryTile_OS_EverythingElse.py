@@ -30,7 +30,7 @@ flat_shader_info.fragment_out(0, 'VEC4', 'frag_color')
 # Set Vertex and Fragment Source
 flat_shader_info.vertex_source(
 '''
-out vec4 o_color;
+vec4 o_color;
 void main()
 {
     o_color = i_color;
@@ -41,7 +41,7 @@ void main()
 
 flat_shader_info.fragment_source(
 '''
-in vec4 o_color;
+vec4 o_color;
 void main()
 {
     frag_color = o_color;
@@ -50,7 +50,6 @@ void main()
 )
 
 flat_shader = gpu.shader.create_from_info(flat_shader_info)
-del flat_shader_info
 
 # Define ShaderCreateInfo for Image Shader
 image_shader_info = gpu.types.GPUShaderCreateInfo()
@@ -69,8 +68,8 @@ image_shader_info.fragment_out(0, 'VEC4', 'frag_color')
 # Set Vertex and Fragment Source
 image_shader_info.vertex_source(
     '''
-    out vec2 o_uv;
-    out vec4 o_color;
+    vec2 o_uv;
+    vec4 o_color;
     void main()
     {
         o_uv = i_uv;
@@ -82,8 +81,8 @@ image_shader_info.vertex_source(
 
 image_shader_info.fragment_source(
     '''
-    in vec2 o_uv;
-    in vec4 o_color;
+    vec4 o_color;
+    vec2 o_uv;
     void main()
     {
         vec4 col = texture(u_image, o_uv) * o_color;
@@ -93,7 +92,6 @@ image_shader_info.fragment_source(
 )
 
 image_shader = gpu.shader.create_from_info(image_shader_info)
-del image_shader_info
 
 
 
