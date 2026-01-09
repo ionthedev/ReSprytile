@@ -2,10 +2,6 @@
 The plugin has been updated to work with Blender 5.0+. The `bgl` module has been removed and replaced with the modern `gpu.state` API. This version requires Blender 5.0 or later. For Blender 4.x support, use an earlier release.
 
 
-### BLENDER 4.x NOTICE: 
-The plugin has been updated to work with 4.x, personally tested on Blender 4.1 on Ubuntu Linux. If you see anything misbehaving, please submit an issue.
-
-
 <p align="center">
     <img src="sprytile-logo.png?raw=true" height="100px"/>
     <h1 align="center">ReSprytile</h1>
