@@ -48,7 +48,7 @@ Bug reports for this port can be submitted to [GitHub issues](https://github.com
 The bulk of Blender 2.8 porting work by was done by [Yonnji](https://github.com/Yonnji) and [ologon](https://github.com/ologon), with additional contributions by [brandy92](https://github.com/brandy92). 
 The bulk of the Blender 3.x porting work was done by [IonTheDev](https://github.com/IonTheDev). 
 The bulk of the Blender 4.x porting was done by [Taron686](https://github.com/Taron686).
-The Blender 5.0 port (removing `bgl` module dependency) was contributed by the community.
+The Blender 5.0 port (removing `bgl` module dependency) was contributed by me with help of Claude Opus 4.5.
 
 
-I simply just picked up the torch for this project, Python is not my native language and I am learning it as I develope this fork. 
+I simply just picked up the torch for this project, Python is not my native language and I am learning it as I develop this fork. 
