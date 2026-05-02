@@ -1918,7 +1918,7 @@ class UTIL_OP_SprytileOpenWindow(bpy.types.Operator):
                                        area=view3d_area,
                                        region=view3d_region,
                                        space_data=view3d_space):
-                bpy.ops.sprytile.gui_win('INVOKE_REGION_WIN')
+                bpy.ops.sprytile.gui_win('INVOKE_REGION_WIN', ignore_tool_check=True)
         except Exception as e:
             print(e)
             self.report({'ERROR'}, "Failed to launch Sprytile palette in new window")

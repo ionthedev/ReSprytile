@@ -114,6 +114,12 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
     bl_idname = "sprytile.gui_win"
     bl_label = "Sprytile GUI"
 
+    ignore_tool_check : BoolProperty(
+        name="Ignore Tool Check",
+        default=False,
+        options={'SKIP_SAVE'}
+    )
+
     mouse_pt = None
     label_frames = 30
     is_selecting = False
@@ -194,7 +200,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             self.exit(context)
             return {'CANCELLED'}
 
-        if not sprytile_utils.get_current_tool(context).startswith("sprytile"):
+        if not self.ignore_tool_check and not sprytile_utils.get_current_tool(context).startswith("sprytile"):
             self.exit(context)
             return {'CANCELLED'}
 
