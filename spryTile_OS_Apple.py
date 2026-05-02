@@ -669,8 +669,17 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         gpu.state.depth_test_set("NONE")
         gpu.state.blend_set('ALPHA')
 
-        target_img = bpy.data.images[bpy.data.images.find(target_img)]
-        texture = gpu.texture.from_image(target_img)
+        target_img = bpy.data.images.get(target_img)
+        if target_img is None or target_img.size[0] <= 0 or target_img.size[1] <= 0:
+            offscreen.unbind()
+            return
+
+        try:
+            texture = gpu.texture.from_image(target_img)
+        except Exception as e:
+            print(e)
+            offscreen.unbind()
+            return
         
         quad_pos = ((0, 0), (tex_size[0], 0), (0, tex_size[1]), (tex_size[0], tex_size[1]))
         

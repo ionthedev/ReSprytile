@@ -683,8 +683,17 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         gpu.state.depth_test_set("NONE")         #bgl.glDisable(bgl.GL_DEPTH_TEST)
         gpu.state.blend_set('ALPHA')            #bgl.glEnable(bgl.GL_BLEND)
 
-        target_img = bpy.data.images[bpy.data.images.find(target_img)]
-        texture = gpu.texture.from_image(target_img)
+        target_img = bpy.data.images.get(target_img)
+        if target_img is None or target_img.size[0] <= 0 or target_img.size[1] <= 0:
+            offscreen.unbind()
+            return
+
+        try:
+            texture = gpu.texture.from_image(target_img)
+        except Exception as e:
+            print(e)
+            offscreen.unbind()
+            return
 
         # We need to backup and restore the MAG_FILTER to avoid messing up the Blender viewport
         #old_mag_filter = bgl.Buffer(bgl.GL_INT, 1)

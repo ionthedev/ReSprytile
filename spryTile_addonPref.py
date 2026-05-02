@@ -187,15 +187,16 @@ class SprytileAddonPreferences(bpy.types.AddonPreferences):
         box.prop(self, "tile_sel_move_key")
 
         kc = bpy.context.window_manager.keyconfigs.user
-        km = kc.keymaps['Mesh']
-        kmi_idx = km.keymap_items.find('sprytile.modal_tool')
-        if kmi_idx >= 0:
-            box.label(text="Tile Mode Shortcut")
-            col = box.column()
+        km = kc.keymaps.get('Mesh') if kc else None
+        if km is not None:
+            kmi_idx = km.keymap_items.find('sprytile.modal_tool')
+            if kmi_idx >= 0:
+                box.label(text="Tile Mode Shortcut")
+                col = box.column()
 
-            kmi = km.keymap_items[kmi_idx]
-            km = km.active()
-            col.context_pointer_set("keymap", km)
-            rna_keymap_ui.draw_kmi([], kc, km, kmi, col, 0)
+                kmi = km.keymap_items[kmi_idx]
+                km_active = km.active()
+                col.context_pointer_set("keymap", km_active)
+                rna_keymap_ui.draw_kmi([], kc, km_active, kmi, col, 0)
 
         addon_updater_ops.update_settings_ui(self, context)
