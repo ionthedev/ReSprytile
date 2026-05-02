@@ -1889,9 +1889,20 @@ class UTIL_OP_SprytileResetData(bpy.types.Operator):
 class UTIL_OP_SprytileOpenWindow(bpy.types.Operator):
     bl_idname = "sprytile.open_window_sprytile"
     bl_label = "Open Palette Window"
-    bl_description = "Open Sprytile tile palette in a separate 3D View window"
+    bl_description = "Open active Sprytile tileset image in a separate window"
 
     def execute(self, context):
+        obj = context.object
+        if obj is None:
+            self.report({'ERROR'}, "No active object")
+            return {'CANCELLED'}
+
+        target_grid = get_selected_grid(context)
+        target_img = None if target_grid is None else get_grid_texture(obj, target_grid)
+        if target_img is None:
+            self.report({'ERROR'}, "No tileset image found for active Sprytile grid")
+            return {'CANCELLED'}
+
         try:
             bpy.ops.wm.window_new()
         except Exception as e:
@@ -1901,27 +1912,30 @@ class UTIL_OP_SprytileOpenWindow(bpy.types.Operator):
 
         new_window = context.window_manager.windows[-1]
         new_screen = new_window.screen
-        view3d_area = next((a for a in new_screen.areas if a.type == 'VIEW_3D'), None)
-        if view3d_area is None:
-            self.report({'ERROR'}, "No VIEW_3D area found in new window")
+        target_area = next((a for a in new_screen.areas if a.type == 'VIEW_3D'), None)
+        if target_area is None and len(new_screen.areas) > 0:
+            target_area = new_screen.areas[0]
+        if target_area is None:
+            self.report({'ERROR'}, "No area found in new window")
             return {'CANCELLED'}
 
-        view3d_region = next((r for r in view3d_area.regions if r.type == 'WINDOW'), None)
-        if view3d_region is None:
-            self.report({'ERROR'}, "No WINDOW region found in VIEW_3D area")
+        target_area.type = 'IMAGE_EDITOR'
+        image_region = next((r for r in target_area.regions if r.type == 'WINDOW'), None)
+        if image_region is None:
+            self.report({'ERROR'}, "No WINDOW region found in image editor area")
             return {'CANCELLED'}
 
-        view3d_space = view3d_area.spaces.active
+        image_space = target_area.spaces.active
         try:
             with context.temp_override(window=new_window,
                                        screen=new_screen,
-                                       area=view3d_area,
-                                       region=view3d_region,
-                                       space_data=view3d_space):
-                bpy.ops.sprytile.gui_win('INVOKE_REGION_WIN', ignore_tool_check=True)
+                                       area=target_area,
+                                       region=image_region,
+                                       space_data=image_space):
+                image_space.image = target_img
         except Exception as e:
             print(e)
-            self.report({'ERROR'}, "Failed to launch Sprytile palette in new window")
+            self.report({'ERROR'}, "Failed to open tileset image in new window")
             return {'CANCELLED'}
 
         return {'FINISHED'}
