@@ -64,7 +64,10 @@ class VIEW3D_OP_SprytileModalTool(bpy.types.Operator):
 
         # Get the view ray from center of screen
         coord = Vector((int(region.width / 2), int(region.height / 2)))
-        view_vector = view3d_utils.region_2d_to_vector_3d(region, rv3d, coord)
+        try:
+            view_vector = view3d_utils.region_2d_to_vector_3d(region, rv3d, coord)
+        except Exception:
+            return None, None
 
         # Get the up vector. The default scene view camera is pointed
         # downward, with up on Y axis. Apply view rotation to get current up

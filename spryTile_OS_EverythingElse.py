@@ -127,6 +127,9 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
     is_running = False
     tile_ui_active = False
     out_of_region = False
+    gui_min = Vector((0.0, 0.0))
+    gui_max = Vector((0.0, 0.0))
+    label_counter = 0
 
     build_previews = {
         'MAKE_FACE' : ToolBuild,
@@ -153,10 +156,14 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         if setup_off_return is not None:
             return setup_off_return
 
-        self.label_counter = 0
+        VIEW3D_OP_SprytileGui.label_counter = 0
         self.get_zoom_level(context)
         self.prev_in_region = False
         self.handle_ui(context, event)
+
+        # Update view axis before registering draw handler to avoid stale handler
+        # state if this call fails in unusual viewport contexts.
+        self.update_view_axis(context)
 
         # Add the draw handler call back, for drawing into viewport
         VIEW3D_OP_SprytileGui.handler_add(self, context, context.region)
@@ -173,14 +180,14 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         win_mgr = context.window_manager
         self.win_timer = win_mgr.event_timer_add(0.1, window=context.window)
 
-        # Update view axis
-        self.update_view_axis(context)
-
         return {'RUNNING_MODAL'}
 
     def update_view_axis(self, context):
         sprytile_data = context.scene.sprytile_data
-        view_axis = sprytile_modal.VIEW3D_OP_SprytileModalTool.find_view_axis(context)
+        try:
+            view_axis = sprytile_modal.VIEW3D_OP_SprytileModalTool.find_view_axis(context)
+        except Exception:
+            return
         if view_axis is not None:
             if view_axis != sprytile_data.normal_mode:
                 sprytile_data.normal_mode = view_axis
@@ -209,8 +216,8 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         if event.type == 'TIMER':
             self.update_view_axis(context)
 
-            if self.label_counter > 0:
-                self.label_counter -= 1
+            if VIEW3D_OP_SprytileGui.label_counter > 0:
+                VIEW3D_OP_SprytileGui.label_counter -= 1
 
         # Check if current_grid is different from current sprytile grid
         if context.object.sprytile_gridid != VIEW3D_OP_SprytileGui.current_grid:
@@ -393,8 +400,8 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         gui_min = display_offset - size_half
         gui_max = display_offset + size_half
 
-        self.gui_min = gui_min
-        self.gui_max = gui_max
+        VIEW3D_OP_SprytileGui.gui_min = gui_min
+        VIEW3D_OP_SprytileGui.gui_max = gui_max
         
         reject_region = context.space_data.type != 'VIEW_3D' or region.type != 'WINDOW'
         if event is None or reject_region:
@@ -427,7 +434,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             else:
                 direction = 1 if 'DOWN' in event.type else -1
                 bpy.ops.sprytile.grid_cycle('INVOKE_REGION_WIN', direction=direction)
-                self.label_counter = VIEW3D_OP_SprytileGui.label_frames
+                VIEW3D_OP_SprytileGui.label_counter = VIEW3D_OP_SprytileGui.label_frames
 
         if mouse_pt is not None and event.type in {'LEFTMOUSE', 'MIDDLEMOUSE', 'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}:
             click_pos = Vector((mouse_pt.x - gui_min.x, mouse_pt.y - gui_min.y))
@@ -528,7 +535,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         # Cycle through grids on same material when right click
         if event.type == 'RIGHTMOUSE' and event.value == 'PRESS':
             bpy.ops.sprytile.grid_cycle()
-            self.label_counter = VIEW3D_OP_SprytileGui.label_frames
+            VIEW3D_OP_SprytileGui.label_counter = VIEW3D_OP_SprytileGui.label_frames
 
         return ret_val
 
@@ -626,6 +633,9 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         if not VIEW3D_OP_SprytileGui.is_running:
             return
 
+        if VIEW3D_OP_SprytileGui.offscreen is None:
+            return
+
         sprytile_data = context.scene.sprytile_data
         show_extra = sprytile_data.show_extra or sprytile_data.show_overlay
         tilegrid = sprytile_utils.get_selected_grid(context)
@@ -640,8 +650,8 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         middle_btn = context.scene.sprytile_ui.middle_btn
 
         VIEW3D_OP_SprytileGui.draw_offscreen(context)
-        VIEW3D_OP_SprytileGui.draw_to_viewport(self.gui_min, self.gui_max, show_extra,
-                                    self.label_counter, tilegrid, sprytile_data,
+        VIEW3D_OP_SprytileGui.draw_to_viewport(VIEW3D_OP_SprytileGui.gui_min, VIEW3D_OP_SprytileGui.gui_max, show_extra,
+                        VIEW3D_OP_SprytileGui.label_counter, tilegrid, sprytile_data,
                                     context.scene.cursor.location, region, rv3d,
                                     middle_btn, context)
 
