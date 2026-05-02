@@ -536,10 +536,28 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
     # Actual GUI drawing
     # ==================
     @staticmethod
+    def get_offscreen_texture(offscreen):
+        if offscreen is None:
+            return None
+
+        texture_attr = None
+        if hasattr(offscreen, "texture_color"):
+            texture_attr = getattr(offscreen, "texture_color")
+        elif hasattr(offscreen, "color_texture"):
+            texture_attr = getattr(offscreen, "color_texture")
+
+        if texture_attr is None:
+            return None
+        return texture_attr() if callable(texture_attr) else texture_attr
+
+    @staticmethod
     def setup_offscreen(self, context):
         VIEW3D_OP_SprytileGui.offscreen = VIEW3D_OP_SprytileGui.setup_gpu_offscreen(self, context)
         if VIEW3D_OP_SprytileGui.offscreen:
-            VIEW3D_OP_SprytileGui.texture = VIEW3D_OP_SprytileGui.offscreen.color_texture
+            VIEW3D_OP_SprytileGui.texture = VIEW3D_OP_SprytileGui.get_offscreen_texture(VIEW3D_OP_SprytileGui.offscreen)
+            if VIEW3D_OP_SprytileGui.texture is None:
+                self.report({'ERROR'}, "Could not get offscreen texture handle")
+                return {'CANCELLED'}
         else:
             self.report({'ERROR'}, "Error initializing offscreen buffer. More details in the console")
             return {'CANCELLED'}
