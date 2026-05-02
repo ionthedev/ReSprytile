@@ -550,7 +550,8 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         if tilegrid is not None:
             target_img = sprytile_utils.get_grid_texture(obj, tilegrid)
             if target_img is not None:
-                tex_size = target_img.size[0], target_img.size[1]
+                if target_img.size[0] > 0 and target_img.size[1] > 0:
+                    tex_size = target_img.size[0], target_img.size[1]
 
         try:
             offscreen = gpu.types.GPUOffScreen(tex_size[0], tex_size[1])
