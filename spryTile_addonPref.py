@@ -5,6 +5,7 @@ import rna_keymap_ui
 class SprytileAddonPreferences(bpy.types.AddonPreferences):
     bl_idname = __package__
     print(bl_idname)
+    _updating_shortcuts = False
     preview_transparency: bpy.props.FloatProperty(
         name="Preview Alpha",
         description="Transparency level of build preview cursor",
@@ -55,18 +56,13 @@ class SprytileAddonPreferences(bpy.types.AddonPreferences):
         default=True,
     )
 
-    def set_picker(self, value):
-        if "tile_picker_key" not in self.keys():
-            self["tile_picker_key"] = 1
-        if "tile_sel_move_key" not in self.keys():
-            self["tile_sel_move_key"] = 2
-        if value != self["tile_sel_move_key"]:
-            self["tile_picker_key"] = value
-
-    def get_picker(self):
-        if "tile_picker_key" not in self.keys():
-            self["tile_picker_key"] = 1
-        return self["tile_picker_key"]
+    def update_picker(self, context):
+        if SprytileAddonPreferences._updating_shortcuts:
+            return
+        if self.tile_picker_key == self.tile_sel_move_key:
+            SprytileAddonPreferences._updating_shortcuts = True
+            self.tile_sel_move_key = 'Ctrl' if self.tile_picker_key != 'Ctrl' else 'Shift'
+            SprytileAddonPreferences._updating_shortcuts = False
 
     tile_picker_key: bpy.props.EnumProperty(
         items=[
@@ -77,22 +73,16 @@ class SprytileAddonPreferences(bpy.types.AddonPreferences):
         name="Tile Picker Key",
         description="Key for using the tile picker eyedropper",
         default='Alt',
-        set=set_picker,
-        get=get_picker
+        update=update_picker
     )
 
-    def set_sel_move(self, value):
-        if "tile_picker_key" not in self.keys():
-            self["tile_picker_key"] = 1
-        if "tile_sel_move_key" not in self.keys():
-            self["tile_sel_move_key"] = 2
-        if value != self["tile_picker_key"]:
-            self["tile_sel_move_key"] = value
-
-    def get_sel_move(self):
-        if "tile_sel_move_key" not in self.keys():
-            self["tile_sel_move_key"] = 1
-        return self["tile_sel_move_key"]
+    def update_sel_move(self, context):
+        if SprytileAddonPreferences._updating_shortcuts:
+            return
+        if self.tile_sel_move_key == self.tile_picker_key:
+            SprytileAddonPreferences._updating_shortcuts = True
+            self.tile_picker_key = 'Alt' if self.tile_sel_move_key != 'Alt' else 'Shift'
+            SprytileAddonPreferences._updating_shortcuts = False
 
     tile_sel_move_key: bpy.props.EnumProperty(
         items=[
@@ -103,8 +93,7 @@ class SprytileAddonPreferences(bpy.types.AddonPreferences):
         name="Tile Selection Move Key",
         description="Key for moving the tile selection",
         default='Ctrl',
-        set=set_sel_move,
-        get=get_sel_move
+        update=update_sel_move
     )
 
     # addon updater preferences
