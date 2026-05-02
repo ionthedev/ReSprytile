@@ -1,5 +1,4 @@
 import bpy
-import bgl
 import blf
 import bmesh
 import math
@@ -15,9 +14,9 @@ from mathutils.bvhtree import BVHTree
 from bpy.path import abspath
 from datetime import datetime
 from os import path
-import sprytile_modal
-import sprytile_preview
-import addon_updater_ops
+from . import sprytile_modal
+from . import sprytile_preview
+from . import addon_updater_ops
 
 
 def get_build_vertices(position, x_vector, y_vector, up_vector, right_vector):
@@ -947,7 +946,10 @@ class UTIL_OP_SprytileLoadTileset(bpy.types.Operator, ImportHelper):
         # Check object material count, if 0 create a new material before loading
         if len(context.object.material_slots.items()) < 1:
             bpy.ops.sprytile.add_new_material('INVOKE_DEFAULT')
-        UTIL_OP_SprytileLoadTileset.load_tileset_file(context, self.filepath)
+        success = UTIL_OP_SprytileLoadTileset.load_tileset_file(context, self.filepath)
+        if not success:
+            self.report({'ERROR'}, "Could not load tileset image. Ensure the file is local and readable.")
+            return {'CANCELLED'}
         return {'FINISHED'}
 
     @staticmethod
@@ -962,7 +964,21 @@ class UTIL_OP_SprytileLoadTileset(bpy.types.Operator, ImportHelper):
         target_mat = obj.material_slots[obj.active_material_index].material
         target_mat.name = material_name
 
-        loaded_img = bpy.data.images.load(filepath)
+        try:
+            loaded_img = bpy.data.images.load(filepath, check_existing=True)
+        except Exception as e:
+            print(e)
+            return False
+
+        # Some cloud-backed paths can resolve but still fail to map/read at runtime.
+        if loaded_img is None or loaded_img.size[0] <= 0 or loaded_img.size[1] <= 0:
+            try:
+                loaded_img.reload()
+            except Exception as e:
+                print(e)
+            if loaded_img is None or loaded_img.size[0] <= 0 or loaded_img.size[1] <= 0:
+                return False
+
         set_material_texture(target_mat, loaded_img)
 
         bpy.ops.sprytile.texture_setup('INVOKE_DEFAULT')
@@ -975,6 +991,8 @@ class UTIL_OP_SprytileLoadTileset(bpy.types.Operator, ImportHelper):
                 bpy.ops.sprytile.viewport_setup('INVOKE_DEFAULT')
             if addon_prefs.auto_grid_setup:
                 bpy.ops.sprytile.setup_grid('INVOKE_DEFAULT')
+
+        return True
 
 
 class UTIL_OP_SprytileNewTileset(bpy.types.Operator, ImportHelper):
@@ -995,7 +1013,10 @@ class UTIL_OP_SprytileNewTileset(bpy.types.Operator, ImportHelper):
         if context.object.type != 'MESH':
             return {'FINISHED'}
         bpy.ops.sprytile.add_new_material('INVOKE_DEFAULT')
-        UTIL_OP_SprytileLoadTileset.load_tileset_file(context, self.filepath)
+        success = UTIL_OP_SprytileLoadTileset.load_tileset_file(context, self.filepath)
+        if not success:
+            self.report({'ERROR'}, "Could not load tileset image. Ensure the file is local and readable.")
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
@@ -1394,7 +1415,7 @@ class UTIL_OP_SprytileGridTranslate(bpy.types.Operator):
 
         font_id = 0
         font_size = 16
-        blf.size(font_id, font_size, 72)
+        blf.size(font_id, font_size)
 
         readout_axis = ['X', 'Y', 'Z']
         for i in range(3):
@@ -1867,12 +1888,50 @@ class UTIL_OP_SprytileResetData(bpy.types.Operator):
 
 class UTIL_OP_SprytileOpenWindow(bpy.types.Operator):
     bl_idname = "sprytile.open_window_sprytile"
-    bl_label = "Open Window"
-    bl_description = "Open Tileset Window"
+    bl_label = "Open Palette Window"
+    bl_description = "Open the interactive Sprytile palette in a separate 3D View window"
+
+    def execute(self, context):
+        try:
+            bpy.ops.wm.window_new()
+        except Exception as e:
+            print(e)
+            self.report({'ERROR'}, "Could not open a new Blender window")
+            return {'CANCELLED'}
+
+        new_window = context.window_manager.windows[-1]
+        new_screen = new_window.screen
+        view3d_area = next((a for a in new_screen.areas if a.type == 'VIEW_3D'), None)
+        if view3d_area is None and len(new_screen.areas) > 0:
+            target_area = new_screen.areas[0]
+            target_area.type = 'VIEW_3D'
+            view3d_area = target_area
+        if view3d_area is None:
+            self.report({'ERROR'}, "No area found in new window")
+            return {'CANCELLED'}
+
+        view3d_region = next((r for r in view3d_area.regions if r.type == 'WINDOW'), None)
+        if view3d_region is None:
+            self.report({'ERROR'}, "No WINDOW region found in VIEW_3D area")
+            return {'CANCELLED'}
+
+        view3d_space = view3d_area.spaces.active
+        try:
+            with context.temp_override(window=new_window,
+                                       screen=new_screen,
+                                       area=view3d_area,
+                                       region=view3d_region,
+                                       space_data=view3d_space):
+                bpy.ops.sprytile.gui_win('INVOKE_REGION_WIN', ignore_tool_check=True)
+        except Exception as e:
+            print(e)
+            self.report({'ERROR'}, "Failed to launch the interactive Sprytile palette")
+            return {'CANCELLED'}
+
+        return {'FINISHED'}
 
     def invoke(self, context, event):
-        context.scene.sprytile_data.open_new_window = not context.scene.sprytile_data.open_new_window
-        return {'FINISHED'}
+        return self.execute(context)
 
 class UTIL_OP_SprytileFlipXToggle(bpy.types.Operator):
     bl_idname = "sprytile.flip_x_toggle"

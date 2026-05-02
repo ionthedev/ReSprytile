@@ -10,13 +10,13 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import intersect_line_plane, distance_point_to_plane
 
 from rx import Observable
-from sprytile_tools.tool_build import ToolBuild
-from sprytile_tools.tool_paint import ToolPaint
-from sprytile_tools.tool_fill import ToolFill
-import sprytile_uv
-from sprytile_uv import UvDataLayers
-import sprytile_utils
-import sprytile_preview
+from .sprytile_tools.tool_build import ToolBuild
+from .sprytile_tools.tool_paint import ToolPaint
+from .sprytile_tools.tool_fill import ToolFill
+from . import sprytile_uv
+from .sprytile_uv import UvDataLayers
+from . import sprytile_utils
+from . import sprytile_preview
 
 
 class DataObjectDict(dict):
@@ -64,7 +64,10 @@ class VIEW3D_OP_SprytileModalTool(bpy.types.Operator):
 
         # Get the view ray from center of screen
         coord = Vector((int(region.width / 2), int(region.height / 2)))
-        view_vector = view3d_utils.region_2d_to_vector_3d(region, rv3d, coord)
+        try:
+            view_vector = view3d_utils.region_2d_to_vector_3d(region, rv3d, coord)
+        except Exception:
+            return None, None
 
         # Get the up vector. The default scene view camera is pointed
         # downward, with up on Y axis. Apply view rotation to get current up

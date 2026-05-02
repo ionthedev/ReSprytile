@@ -3,7 +3,7 @@ bl_info = {
     "author": "Jeiel Aranal | Maintained by IonTheDev, Taron686, nurjeff",
     # Final version number must be two numerals to support x.x.00
     "version": (1, 0, 3),
-    "blender": (4, 1, 0),
+    "blender": (5, 0, 0),
     "description": "A utility for creating tile based low spec scenes with paint/map editor tools",
     "location": "View3D > UI panel > ReSprytile",
     "wiki_url": "https://docs.sprytile.xyz/quick-start/",
@@ -34,7 +34,7 @@ if "bpy" in locals_list:
     reload(tool_fill)
 else:
     from . import sprytile_gui, sprytile_modal, sprytile_panel, sprytile_utils, sprytile_uv, spryTile_addonPref
-    from sprytile_tools import *
+    from .sprytile_tools import *
 
 import bpy
 import bpy.utils.previews
@@ -65,9 +65,7 @@ class SprytileSceneSettings(bpy.types.PropertyGroup):
         
 
     def get_normal(self):
-        if "normal_mode" not in self.keys():
-            self["normal_mode"] = 3
-        return self["normal_mode"]
+        return self.get("normal_mode", 3)
 
     normal_mode : EnumProperty(
         items=[
@@ -133,13 +131,9 @@ class SprytileSceneSettings(bpy.types.PropertyGroup):
                 break
 
     def get_layer(self):
-        keys = self.keys()
-        if "work_layer" not in keys:
-            self["work_layer"] = 1
-
         out_value = [False, False]
         index_value_lookup = 1, 2
-        set_idx = index_value_lookup.index(self["work_layer"])
+        set_idx = index_value_lookup.index(self.get("work_layer", 1))
         out_value[set_idx] = True
         return out_value
 
@@ -280,9 +274,7 @@ class SprytileSceneSettings(bpy.types.PropertyGroup):
         self.set_align_toggle(value, "bottom")
 
     def get_align_toggle(self, row):
-        if "paint_align" not in self.keys():
-            self["paint_align"] = 5
-        align = self["paint_align"]
+        align = self.get("paint_align", 5)
         if row == 'top':
             return align == 1, align == 2, align == 3
         if row == 'middle':
@@ -404,9 +396,7 @@ class SprytileSceneSettings(bpy.types.PropertyGroup):
             bpy.ops.sprytile.reload_auto('INVOKE_REGION_WIN')
 
     def get_reload(self):
-        if "auto_reload" not in self.keys():
-            self["auto_reload"] = False
-        return self["auto_reload"]
+        return self.get("auto_reload", False)
 
     auto_reload: bpy.props.BoolProperty(
         name="Auto",
@@ -500,12 +490,7 @@ class SprytileMaterialGridSettings(bpy.types.PropertyGroup):
         self["padding"] = value
 
     def get_padding(self):
-        if "padding" not in self.keys():
-            try:
-                self["padding"] = (0, 0)
-            except:
-                return (0, 0)
-        return self["padding"]
+        return self.get("padding", (0, 0))
 
     padding : IntVectorProperty(
         name="Padding",
@@ -566,8 +551,7 @@ class SprytileMaterialData(bpy.types.PropertyGroup):
             self['is_expanded'] = True
 
     def get_expanded(self):
-        self.expanded_default()
-        return self['is_expanded']
+        return self.get('is_expanded', True)
 
     def set_expanded(self, value):
         self.expanded_default()
@@ -636,9 +620,7 @@ class SprytileGridDisplay(bpy.types.PropertyGroup):
 
 class SprytileGridList(bpy.types.PropertyGroup):
     def get_idx(self):
-        if "idx" not in self.keys():
-            self["idx"] = 0
-        return self["idx"]
+        return self.get("idx", 0)
 
     def set_idx(self, value):
         # If the selected index is a material entry

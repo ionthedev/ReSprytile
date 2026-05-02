@@ -7,75 +7,94 @@ from bpy_extras import view3d_utils
 from math import floor, ceil, copysign
 from bpy.props import *
 from mathutils import Vector, Matrix
-import sprytile_utils, sprytile_modal
+from . import sprytile_utils, sprytile_modal
 from gpu_extras.batch import batch_for_shader
 from gpu_extras.presets import draw_texture_2d
-from sprytile_tools.tool_build import ToolBuild
-from sprytile_tools.tool_paint import ToolPaint
+from .sprytile_tools.tool_build import ToolBuild
+from .sprytile_tools.tool_paint import ToolPaint
 
-import sprytile_preview
-import bgl
-# Shaders
-flat_vertex_shader = '''
-    uniform mat4 u_modelViewProjectionMatrix;
+from . import sprytile_preview
 
-    in vec2 i_position;
-    in vec4 i_color;
+# Shaders using modern GPUShaderCreateInfo API for Blender 5.0 compatibility
+flat_shader_interface = gpu.types.GPUStageInterfaceInfo("sprytile_flat_interface")
+flat_shader_interface.smooth('VEC4', "o_color")
 
-    out vec4 o_color;
+# Define ShaderCreateInfo for Flat Shader
+flat_shader_info = gpu.types.GPUShaderCreateInfo()
 
-    void main()
-    {
-        o_color = i_color;
-        gl_Position = u_modelViewProjectionMatrix * vec4(i_position, 0.0, 1.0);
-    }
+# Define vertex inputs and uniforms (constants)
+flat_shader_info.vertex_in(0, 'VEC2', "i_position")
+flat_shader_info.vertex_in(1, 'VEC4', "i_color")
+flat_shader_info.push_constant('MAT4', "u_modelViewProjectionMatrix")
+
+# Define Fragment Outputs
+flat_shader_info.fragment_out(0, 'VEC4', 'frag_color')
+flat_shader_info.vertex_out(flat_shader_interface)
+
+# Set Vertex and Fragment Source
+flat_shader_info.vertex_source(
 '''
-
-flat_fragment_shader = '''
-    in vec4 o_color;
-    out vec4 frag_color;
-
-    void main()
-    {
-        frag_color = o_color;
-    }
+void main()
+{
+    o_color = i_color;
+    gl_Position = u_modelViewProjectionMatrix * vec4(i_position, 0.0, 1.0);
+}
 '''
+)
 
-image_vertex_shader = '''
-    uniform mat4 u_modelViewProjectionMatrix;
+flat_shader_info.fragment_source(
+'''
+void main()
+{
+    frag_color = o_color;
+}
+'''
+)
 
-    in vec2 i_position;
-    in vec4 i_color;
-    in vec2 i_uv;
+flat_shader = gpu.shader.create_from_info(flat_shader_info)
 
-    out vec2 o_uv;
-    out vec4 o_color;
+# Define ShaderCreateInfo for Image Shader
+image_shader_interface = gpu.types.GPUStageInterfaceInfo("sprytile_image_interface")
+image_shader_interface.smooth('VEC2', "o_uv")
+image_shader_interface.smooth('VEC4', "o_color")
 
+image_shader_info = gpu.types.GPUShaderCreateInfo()
+
+# Define vertex inputs, uniforms (constants), and samplers
+image_shader_info.vertex_in(0, 'VEC2', "i_position")
+image_shader_info.vertex_in(1, 'VEC4', "i_color")
+image_shader_info.vertex_in(2, 'VEC2', "i_uv")
+image_shader_info.sampler(0, 'FLOAT_2D', "u_image")
+image_shader_info.push_constant('MAT4', "u_modelViewProjectionMatrix")
+image_shader_info.push_constant('FLOAT', "u_correct")
+
+# Define Fragment Outputs
+image_shader_info.fragment_out(0, 'VEC4', 'frag_color')
+image_shader_info.vertex_out(image_shader_interface)
+
+# Set Vertex and Fragment Source
+image_shader_info.vertex_source(
+    '''
     void main()
     {
         o_uv = i_uv;
         o_color = i_color;
         gl_Position = u_modelViewProjectionMatrix * vec4(i_position, 0.0, 1.0);
     }
-'''
+    '''
+)
 
-image_fragment_shader = '''
-    uniform sampler2D u_image;
-    uniform float u_correct;
-
-    in vec2 o_uv;
-    in vec4 o_color;
-    out vec4 frag_color;
-
+image_shader_info.fragment_source(
+    '''
     void main()
     {
         vec4 col = texture(u_image, o_uv) * o_color;
         frag_color = pow(col, vec4(u_correct));
     }
-'''
+    '''
+)
 
-flat_shader = gpu.types.GPUShader(flat_vertex_shader, flat_fragment_shader)
-image_shader = gpu.types.GPUShader(image_vertex_shader, image_fragment_shader)
+image_shader = gpu.shader.create_from_info(image_shader_info)
 
 
 
@@ -99,6 +118,12 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
     bl_idname = "sprytile.gui_win"
     bl_label = "Sprytile GUI"
 
+    ignore_tool_check : BoolProperty(
+        name="Ignore Tool Check",
+        default=False,
+        options={'SKIP_SAVE'}
+    )
+
     mouse_pt = None
     label_frames = 30
     is_selecting = False
@@ -108,6 +133,9 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
     is_running = False
     tile_ui_active = False
     out_of_region = False
+    gui_min = Vector((0.0, 0.0))
+    gui_max = Vector((0.0, 0.0))
+    label_counter = 0
 
     build_previews = {
         'MAKE_FACE' : ToolBuild,
@@ -134,10 +162,14 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         if setup_off_return is not None:
             return setup_off_return
 
-        self.label_counter = 0
+        VIEW3D_OP_SprytileGui.label_counter = 0
         self.get_zoom_level(context)
         self.prev_in_region = False
         self.handle_ui(context, event)
+
+        # Update view axis before registering draw handler to avoid stale handler
+        # state if this call fails in unusual viewport contexts.
+        self.update_view_axis(context)
 
         # Add the draw handler call back, for drawing into viewport
         VIEW3D_OP_SprytileGui.handler_add(self, context, context.region)
@@ -154,14 +186,14 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         win_mgr = context.window_manager
         self.win_timer = win_mgr.event_timer_add(0.1, window=context.window)
 
-        # Update view axis
-        self.update_view_axis(context)
-
         return {'RUNNING_MODAL'}
 
     def update_view_axis(self, context):
         sprytile_data = context.scene.sprytile_data
-        view_axis = sprytile_modal.VIEW3D_OP_SprytileModalTool.find_view_axis(context)
+        try:
+            view_axis = sprytile_modal.VIEW3D_OP_SprytileModalTool.find_view_axis(context)
+        except Exception:
+            return
         if view_axis is not None:
             if view_axis != sprytile_data.normal_mode:
                 sprytile_data.normal_mode = view_axis
@@ -172,7 +204,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             self.exit(context)
             return {'CANCELLED'}
 
-        if not sprytile_utils.get_current_tool(context).startswith("sprytile"):
+        if not self.ignore_tool_check and not sprytile_utils.get_current_tool(context).startswith("sprytile"):
             self.exit(context)
             return {'CANCELLED'}
 
@@ -190,8 +222,8 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         if event.type == 'TIMER':
             self.update_view_axis(context)
 
-            if self.label_counter > 0:
-                self.label_counter -= 1
+            if VIEW3D_OP_SprytileGui.label_counter > 0:
+                VIEW3D_OP_SprytileGui.label_counter -= 1
 
         # Check if current_grid is different from current sprytile grid
         if context.object.sprytile_gridid != VIEW3D_OP_SprytileGui.current_grid:
@@ -374,8 +406,8 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         gui_min = display_offset - size_half
         gui_max = display_offset + size_half
 
-        self.gui_min = gui_min
-        self.gui_max = gui_max
+        VIEW3D_OP_SprytileGui.gui_min = gui_min
+        VIEW3D_OP_SprytileGui.gui_max = gui_max
         
         reject_region = context.space_data.type != 'VIEW_3D' or region.type != 'WINDOW'
         if event is None or reject_region:
@@ -408,7 +440,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             else:
                 direction = 1 if 'DOWN' in event.type else -1
                 bpy.ops.sprytile.grid_cycle('INVOKE_REGION_WIN', direction=direction)
-                self.label_counter = VIEW3D_OP_SprytileGui.label_frames
+                VIEW3D_OP_SprytileGui.label_counter = VIEW3D_OP_SprytileGui.label_frames
 
         if mouse_pt is not None and event.type in {'LEFTMOUSE', 'MIDDLEMOUSE', 'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}:
             click_pos = Vector((mouse_pt.x - gui_min.x, mouse_pt.y - gui_min.y))
@@ -509,7 +541,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         # Cycle through grids on same material when right click
         if event.type == 'RIGHTMOUSE' and event.value == 'PRESS':
             bpy.ops.sprytile.grid_cycle()
-            self.label_counter = VIEW3D_OP_SprytileGui.label_frames
+            VIEW3D_OP_SprytileGui.label_counter = VIEW3D_OP_SprytileGui.label_frames
 
         return ret_val
 
@@ -517,10 +549,28 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
     # Actual GUI drawing
     # ==================
     @staticmethod
+    def get_offscreen_texture(offscreen):
+        if offscreen is None:
+            return None
+
+        texture_attr = None
+        if hasattr(offscreen, "texture_color"):
+            texture_attr = getattr(offscreen, "texture_color")
+        elif hasattr(offscreen, "color_texture"):
+            texture_attr = getattr(offscreen, "color_texture")
+
+        if texture_attr is None:
+            return None
+        return texture_attr() if callable(texture_attr) else texture_attr
+
+    @staticmethod
     def setup_offscreen(self, context):
         VIEW3D_OP_SprytileGui.offscreen = VIEW3D_OP_SprytileGui.setup_gpu_offscreen(self, context)
         if VIEW3D_OP_SprytileGui.offscreen:
-            VIEW3D_OP_SprytileGui.texture = VIEW3D_OP_SprytileGui.offscreen.color_texture
+            VIEW3D_OP_SprytileGui.texture = VIEW3D_OP_SprytileGui.get_offscreen_texture(VIEW3D_OP_SprytileGui.offscreen)
+            if VIEW3D_OP_SprytileGui.texture is None:
+                self.report({'ERROR'}, "Could not get offscreen texture handle")
+                return {'CANCELLED'}
         else:
             self.report({'ERROR'}, "Error initializing offscreen buffer. More details in the console")
             return {'CANCELLED'}
@@ -545,7 +595,8 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         if tilegrid is not None:
             target_img = sprytile_utils.get_grid_texture(obj, tilegrid)
             if target_img is not None:
-                tex_size = target_img.size[0], target_img.size[1]
+                if target_img.size[0] > 0 and target_img.size[1] > 0:
+                    tex_size = target_img.size[0], target_img.size[1]
 
         try:
             offscreen = gpu.types.GPUOffScreen(tex_size[0], tex_size[1])
@@ -588,6 +639,9 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         if not VIEW3D_OP_SprytileGui.is_running:
             return
 
+        if VIEW3D_OP_SprytileGui.offscreen is None:
+            return
+
         sprytile_data = context.scene.sprytile_data
         show_extra = sprytile_data.show_extra or sprytile_data.show_overlay
         tilegrid = sprytile_utils.get_selected_grid(context)
@@ -602,8 +656,8 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         middle_btn = context.scene.sprytile_ui.middle_btn
 
         VIEW3D_OP_SprytileGui.draw_offscreen(context)
-        VIEW3D_OP_SprytileGui.draw_to_viewport(self.gui_min, self.gui_max, show_extra,
-                                    self.label_counter, tilegrid, sprytile_data,
+        VIEW3D_OP_SprytileGui.draw_to_viewport(VIEW3D_OP_SprytileGui.gui_min, VIEW3D_OP_SprytileGui.gui_max, show_extra,
+                        VIEW3D_OP_SprytileGui.label_counter, tilegrid, sprytile_data,
                                     context.scene.cursor.location, region, rv3d,
                                     middle_btn, context)
 
@@ -642,7 +696,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             uvs = ((0,0),(1,0),(0,1),(1,1))
         batch = batch_for_shader(image_shader, 'TRI_STRIP', { "i_position": pos, "i_color": vercol, "i_uv": uvs})
         image_shader.uniform_float("u_modelViewProjectionMatrix", mvpMat)
-        image_shader.uniform_int("u_image", textureUnit)
+        image_shader.uniform_sampler("u_image", textureUnit)
         image_shader.uniform_float("u_correct", gammaCorrect and (1.0/2.2) or 1.0)
         batch.draw(image_shader)
 
@@ -652,45 +706,37 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         offscreen = VIEW3D_OP_SprytileGui.offscreen
         target_img = VIEW3D_OP_SprytileGui.texture_grid
         tex_size = VIEW3D_OP_SprytileGui.tex_size
-        x = 150
-        y = 150
         projection_mat = sprytile_utils.get_ortho2D_matrix(0, tex_size[0], 0, tex_size[1])
 
         offscreen.bind()
         fb = gpu.state.active_framebuffer_get() #bgl.glClearColor(0, 0, 0, 0.5)
         fb.clear(color=(0.0, 0.0, 0.0, 0.0))    #bgl.glClear(bgl.GL_COLOR_BUFFER_BIT)
 
-        shader = gpu.shader.from_builtin('IMAGE')
-        batch = batch_for_shader(
-        shader, 'TRI_FAN',
-        {
-            "pos": ((x, y), (tex_size[0], y), (x, tex_size[1]), (tex_size[0], tex_size[1])),
-            "texCoord": ((0, 0), (1, 0), (1, 1), (0, 1)),
-        },
-    )
-
         gpu.state.depth_test_set("NONE")         #bgl.glDisable(bgl.GL_DEPTH_TEST)
         gpu.state.blend_set('ALPHA')            #bgl.glEnable(bgl.GL_BLEND)
 
-        target_img = bpy.data.images[bpy.data.images.find(target_img)]
-        texture = gpu.texture.from_image(target_img)
-       
-        #target_img.gl_load()
-        #bgl.glActiveTexture(bgl.GL_TEXTURE0)
-        #bgl.glBindTexture(bgl.GL_TEXTURE_2D, target_img.bindcode)
-        shader.uniform_sampler("image", texture)
-        batch.draw(shader)
+        target_img = bpy.data.images.get(target_img)
+        if target_img is None or target_img.size[0] <= 0 or target_img.size[1] <= 0:
+            offscreen.unbind()
+            return
+
+        try:
+            texture = gpu.texture.from_image(target_img)
+        except Exception as e:
+            print(e)
+            offscreen.unbind()
+            return
 
         # We need to backup and restore the MAG_FILTER to avoid messing up the Blender viewport
         #old_mag_filter = bgl.Buffer(bgl.GL_INT, 1)
         #bgl.glGetTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, old_mag_filter)
         #bgl.glTexParameteri(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, bgl.GL_NEAREST)
         #bgl.glEnable(bgl.GL_TEXTURE_2D)
-        quad_pos = ((x, y), (tex_size[0], y), (x, tex_size[1]), (tex_size[0], tex_size[1]))
+        quad_pos = ((0, 0), (tex_size[0], 0), (0, tex_size[1]), (tex_size[0], tex_size[1]))
         
         # Blender > 2.83 expects sRGB
         gamma_correct = bpy.app.version < (2, 83, 0)
-        VIEW3D_OP_SprytileGui.draw_full_tex_quad(quad_pos, projection_mat, 0, gamma_correct)
+        VIEW3D_OP_SprytileGui.draw_full_tex_quad(quad_pos, projection_mat, texture, gamma_correct)
         #bgl.glTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, old_mag_filter)
 
         # Translate the gl context by grid matrix
@@ -865,7 +911,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         # Draw the texture quad
         quad_pos = ((view_min.x, view_min.y), (view_max.x, view_min.y),
             (view_min.x, view_max.y), (view_max.x, view_max.y))
-        VIEW3D_OP_SprytileGui.draw_full_tex_quad(quad_pos, mvp_mat, 0)
+        VIEW3D_OP_SprytileGui.draw_full_tex_quad(quad_pos, mvp_mat, VIEW3D_OP_SprytileGui.texture)
         
         # Translate the gl context by grid matrix
         scale_factor = (view_size[0] / tex_size[0], view_size[1] / tex_size[1])
@@ -965,7 +1011,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             vtxs.append((screen_verts[i][0], screen_verts[i][1]))
 
             if mod == 3 and is_quads:
-                VIEW3D_OP_SprytileGui.draw_full_tex_quad((vtxs[0], vtxs[3], vtxs[1], vtxs[2]), mvp_mat, 0, False, (uvs[0], uvs[3], uvs[1], uvs[2]), color)
+                VIEW3D_OP_SprytileGui.draw_full_tex_quad((vtxs[0], vtxs[3], vtxs[1], vtxs[2]), mvp_mat, VIEW3D_OP_SprytileGui.texture, False, (uvs[0], uvs[3], uvs[1], uvs[2]), color)
                 uvs.clear()
                 vtxs.clear()
 
@@ -976,7 +1022,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             vercol = (color,)*len(uvs)
             batch = batch_for_shader(image_shader, 'TRI_FAN', { "i_position": vtxs, "i_color": vercol, "i_uv": uvs})
             image_shader.uniform_float("u_modelViewProjectionMatrix", mvp_mat)
-            image_shader.uniform_int("u_image", 0)
+            image_shader.uniform_sampler("u_image", VIEW3D_OP_SprytileGui.texture)
             image_shader.uniform_float("u_correct", 1.0)
             batch.draw(image_shader)
 
@@ -997,30 +1043,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         VIEW3D_OP_SprytileGui.draw_work_plane(projection_mat, grid_size, sprytile_data, cursor_loc, region, rv3d, middle_btn)
 
         # Setup GL for drawing the offscreen texture
-        #bgl.glActiveTexture(bgl.GL_TEXTURE0)
-        #bgl.glBindTexture(bgl.GL_TEXTURE_2D, VIEW3D_OP_SprytileGui.texture)
-
-        # Backup texture settings
-        old_mag_filter = bgl.Buffer(bgl.GL_INT, 1)
-        #bgl.glGetTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, old_mag_filter)
-
-        old_wrap_S = bgl.Buffer(bgl.GL_INT, 1)
-        old_wrap_T = bgl.Buffer(bgl.GL_INT, 1)
-
-        #bgl.glGetTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_S, old_wrap_S)
-        #bgl.glGetTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_T, old_wrap_T)
-
-        width, height = grid_size
-        pixels = width * height * array.array('f', [0.1, 0.2, 0.1, 1.0])
-        pixels = gpu.types.Buffer('FLOAT', width * height * 4, pixels)
-        texture = gpu.types.GPUTexture((width, height), format='RGBA16F', data=pixels)
-
-        # Set texture filter
-        #bgl.glTexParameteri(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, bgl.GL_NEAREST)
-        #bgl.glTexParameteri(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_S, bgl.GL_REPEAT)
-        #bgl.glTexParameteri(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_T, bgl.GL_REPEAT)
-       # bgl.glEnable(bgl.GL_TEXTURE_2D)
-        #bgl.glEnable(bgl.GL_BLEND)
+        # No longer need to manage texture state with bgl in Blender 5.0+
 
         # Draw the preview tile
         if middle_btn is False:
@@ -1029,23 +1052,12 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         # Calculate actual view size
         view_size = int(view_max.x - view_min.x), int(view_max.y - view_min.y)
 
-        # Save the original scissor box, and then set new scissor setting
-        #scissor_box = bgl.Buffer(bgl.GL_INT, [4])
-        #bgl.glGetIntegerv(bgl.GL_SCISSOR_BOX, scissor_box)
-        #bgl.glScissor(int(view_min.x) + scissor_box[0] - 1, int(view_min.y) + scissor_box[1] - 1, view_size[0] + 1, view_size[1] + 1)
-        #bgl.glEnable(bgl.GL_SCISSOR_TEST)
-
         # Draw the tile select UI
         VIEW3D_OP_SprytileGui.draw_tile_select_ui(projection_mat, view_min, view_max, view_size, VIEW3D_OP_SprytileGui.tex_size,
                                     grid_size, tile_sel, padding, margin, show_extra, is_pixel)
 
         # restore opengl defaults
-       # bgl.glScissor(scissor_box[0], scissor_box[1], scissor_box[2], scissor_box[3])
-        #bgl.glDisable(bgl.GL_SCISSOR_TEST)
-        gpu.state.line_width_set(1)# bgl.glLineWidth(1)
-        #bgl.glTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, old_mag_filter)
-        #bgl.glTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_S, old_wrap_S)
-        #bgl.glTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_WRAP_T, old_wrap_T)
+        gpu.state.line_width_set(1)
 
         # Draw label
         font_id = 0
