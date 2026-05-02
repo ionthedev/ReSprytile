@@ -672,8 +672,6 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         offscreen = VIEW3D_OP_SprytileGui.offscreen
         target_img = VIEW3D_OP_SprytileGui.texture_grid
         tex_size = VIEW3D_OP_SprytileGui.tex_size
-        x = 150
-        y = 150
         projection_mat = sprytile_utils.get_ortho2D_matrix(0, tex_size[0], 0, tex_size[1])
 
         offscreen.bind()
@@ -700,7 +698,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         #bgl.glGetTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, old_mag_filter)
         #bgl.glTexParameteri(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, bgl.GL_NEAREST)
         #bgl.glEnable(bgl.GL_TEXTURE_2D)
-        quad_pos = ((x, y), (tex_size[0], y), (x, tex_size[1]), (tex_size[0], tex_size[1]))
+        quad_pos = ((0, 0), (tex_size[0], 0), (0, tex_size[1]), (tex_size[0], tex_size[1]))
         
         # Blender > 2.83 expects sRGB
         gamma_correct = bpy.app.version < (2, 83, 0)
