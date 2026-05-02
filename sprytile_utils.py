@@ -946,7 +946,10 @@ class UTIL_OP_SprytileLoadTileset(bpy.types.Operator, ImportHelper):
         # Check object material count, if 0 create a new material before loading
         if len(context.object.material_slots.items()) < 1:
             bpy.ops.sprytile.add_new_material('INVOKE_DEFAULT')
-        UTIL_OP_SprytileLoadTileset.load_tileset_file(context, self.filepath)
+        success = UTIL_OP_SprytileLoadTileset.load_tileset_file(context, self.filepath)
+        if not success:
+            self.report({'ERROR'}, "Could not load tileset image. Ensure the file is local and readable.")
+            return {'CANCELLED'}
         return {'FINISHED'}
 
     @staticmethod
@@ -961,7 +964,21 @@ class UTIL_OP_SprytileLoadTileset(bpy.types.Operator, ImportHelper):
         target_mat = obj.material_slots[obj.active_material_index].material
         target_mat.name = material_name
 
-        loaded_img = bpy.data.images.load(filepath)
+        try:
+            loaded_img = bpy.data.images.load(filepath, check_existing=True)
+        except Exception as e:
+            print(e)
+            return False
+
+        # Some cloud-backed paths can resolve but still fail to map/read at runtime.
+        if loaded_img is None or loaded_img.size[0] <= 0 or loaded_img.size[1] <= 0:
+            try:
+                loaded_img.reload()
+            except Exception as e:
+                print(e)
+            if loaded_img is None or loaded_img.size[0] <= 0 or loaded_img.size[1] <= 0:
+                return False
+
         set_material_texture(target_mat, loaded_img)
 
         bpy.ops.sprytile.texture_setup('INVOKE_DEFAULT')
@@ -974,6 +991,8 @@ class UTIL_OP_SprytileLoadTileset(bpy.types.Operator, ImportHelper):
                 bpy.ops.sprytile.viewport_setup('INVOKE_DEFAULT')
             if addon_prefs.auto_grid_setup:
                 bpy.ops.sprytile.setup_grid('INVOKE_DEFAULT')
+
+        return True
 
 
 class UTIL_OP_SprytileNewTileset(bpy.types.Operator, ImportHelper):
@@ -994,7 +1013,10 @@ class UTIL_OP_SprytileNewTileset(bpy.types.Operator, ImportHelper):
         if context.object.type != 'MESH':
             return {'FINISHED'}
         bpy.ops.sprytile.add_new_material('INVOKE_DEFAULT')
-        UTIL_OP_SprytileLoadTileset.load_tileset_file(context, self.filepath)
+        success = UTIL_OP_SprytileLoadTileset.load_tileset_file(context, self.filepath)
+        if not success:
+            self.report({'ERROR'}, "Could not load tileset image. Ensure the file is local and readable.")
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
