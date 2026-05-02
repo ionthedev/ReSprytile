@@ -216,6 +216,8 @@ class VIEW3D_PT_SprytilePanel(bpy.types.Panel):
             row.separator()
             row.prop(sprytile_data, "allow_backface", toggle=True, text="", icon="NORMALS_FACE")
 
+        layout.operator("sprytile.open_window_sprytile", icon="WINDOW")
+
         layout.separator()
 
         row = layout.row()

@@ -1888,12 +1888,46 @@ class UTIL_OP_SprytileResetData(bpy.types.Operator):
 
 class UTIL_OP_SprytileOpenWindow(bpy.types.Operator):
     bl_idname = "sprytile.open_window_sprytile"
-    bl_label = "Open Window"
-    bl_description = "Open Tileset Window"
+    bl_label = "Open Palette Window"
+    bl_description = "Open Sprytile tile palette in a separate 3D View window"
+
+    def execute(self, context):
+        try:
+            bpy.ops.wm.window_new()
+        except Exception as e:
+            print(e)
+            self.report({'ERROR'}, "Could not open a new Blender window")
+            return {'CANCELLED'}
+
+        new_window = context.window_manager.windows[-1]
+        new_screen = new_window.screen
+        view3d_area = next((a for a in new_screen.areas if a.type == 'VIEW_3D'), None)
+        if view3d_area is None:
+            self.report({'ERROR'}, "No VIEW_3D area found in new window")
+            return {'CANCELLED'}
+
+        view3d_region = next((r for r in view3d_area.regions if r.type == 'WINDOW'), None)
+        if view3d_region is None:
+            self.report({'ERROR'}, "No WINDOW region found in VIEW_3D area")
+            return {'CANCELLED'}
+
+        view3d_space = view3d_area.spaces.active
+        try:
+            with context.temp_override(window=new_window,
+                                       screen=new_screen,
+                                       area=view3d_area,
+                                       region=view3d_region,
+                                       space_data=view3d_space):
+                bpy.ops.sprytile.gui_win('INVOKE_REGION_WIN')
+        except Exception as e:
+            print(e)
+            self.report({'ERROR'}, "Failed to launch Sprytile palette in new window")
+            return {'CANCELLED'}
+
+        return {'FINISHED'}
 
     def invoke(self, context, event):
-        context.scene.sprytile_data.open_new_window = not context.scene.sprytile_data.open_new_window
-        return {'FINISHED'}
+        return self.execute(context)
 
 class UTIL_OP_SprytileFlipXToggle(bpy.types.Operator):
     bl_idname = "sprytile.flip_x_toggle"
