@@ -7,15 +7,18 @@ from bpy_extras import view3d_utils
 from math import floor, ceil, copysign
 from bpy.props import *
 from mathutils import Vector, Matrix
-import sprytile_utils, sprytile_modal
+from . import sprytile_utils, sprytile_modal
 from gpu_extras.batch import batch_for_shader
 from gpu_extras.presets import draw_texture_2d
-from sprytile_tools.tool_build import ToolBuild
-from sprytile_tools.tool_paint import ToolPaint
+from .sprytile_tools.tool_build import ToolBuild
+from .sprytile_tools.tool_paint import ToolPaint
 
-import sprytile_preview
+from . import sprytile_preview
 
 # Shaders using modern GPUShaderCreateInfo API for Blender 5.0 compatibility
+flat_shader_interface = gpu.types.GPUStageInterfaceInfo("sprytile_flat_interface")
+flat_shader_interface.smooth('VEC4', "o_color")
+
 # Define ShaderCreateInfo for Flat Shader
 flat_shader_info = gpu.types.GPUShaderCreateInfo()
 
@@ -26,11 +29,11 @@ flat_shader_info.push_constant('MAT4', "u_modelViewProjectionMatrix")
 
 # Define Fragment Outputs
 flat_shader_info.fragment_out(0, 'VEC4', 'frag_color')
+flat_shader_info.vertex_out(flat_shader_interface)
 
 # Set Vertex and Fragment Source
 flat_shader_info.vertex_source(
 '''
-vec4 o_color;
 void main()
 {
     o_color = i_color;
@@ -41,7 +44,6 @@ void main()
 
 flat_shader_info.fragment_source(
 '''
-vec4 o_color;
 void main()
 {
     frag_color = o_color;
@@ -52,6 +54,10 @@ void main()
 flat_shader = gpu.shader.create_from_info(flat_shader_info)
 
 # Define ShaderCreateInfo for Image Shader
+image_shader_interface = gpu.types.GPUStageInterfaceInfo("sprytile_image_interface")
+image_shader_interface.smooth('VEC2', "o_uv")
+image_shader_interface.smooth('VEC4', "o_color")
+
 image_shader_info = gpu.types.GPUShaderCreateInfo()
 
 # Define vertex inputs, uniforms (constants), and samplers
@@ -64,12 +70,11 @@ image_shader_info.push_constant('FLOAT', "u_correct")
 
 # Define Fragment Outputs
 image_shader_info.fragment_out(0, 'VEC4', 'frag_color')
+image_shader_info.vertex_out(image_shader_interface)
 
 # Set Vertex and Fragment Source
 image_shader_info.vertex_source(
     '''
-    vec2 o_uv;
-    vec4 o_color;
     void main()
     {
         o_uv = i_uv;
@@ -81,8 +86,6 @@ image_shader_info.vertex_source(
 
 image_shader_info.fragment_source(
     '''
-    vec4 o_color;
-    vec2 o_uv;
     void main()
     {
         vec4 col = texture(u_image, o_uv) * o_color;
@@ -659,7 +662,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             uvs = ((0,0),(1,0),(0,1),(1,1))
         batch = batch_for_shader(image_shader, 'TRI_STRIP', { "i_position": pos, "i_color": vercol, "i_uv": uvs})
         image_shader.uniform_float("u_modelViewProjectionMatrix", mvpMat)
-        image_shader.uniform_int("u_image", textureUnit)
+        image_shader.uniform_sampler("u_image", textureUnit)
         image_shader.uniform_float("u_correct", gammaCorrect and (1.0/2.2) or 1.0)
         batch.draw(image_shader)
 
@@ -677,26 +680,11 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         fb = gpu.state.active_framebuffer_get() #bgl.glClearColor(0, 0, 0, 0.5)
         fb.clear(color=(0.0, 0.0, 0.0, 0.0))    #bgl.glClear(bgl.GL_COLOR_BUFFER_BIT)
 
-        shader = gpu.shader.from_builtin('IMAGE')
-        batch = batch_for_shader(
-        shader, 'TRI_FAN',
-        {
-            "pos": ((x, y), (tex_size[0], y), (x, tex_size[1]), (tex_size[0], tex_size[1])),
-            "texCoord": ((0, 0), (1, 0), (1, 1), (0, 1)),
-        },
-    )
-
         gpu.state.depth_test_set("NONE")         #bgl.glDisable(bgl.GL_DEPTH_TEST)
         gpu.state.blend_set('ALPHA')            #bgl.glEnable(bgl.GL_BLEND)
 
         target_img = bpy.data.images[bpy.data.images.find(target_img)]
         texture = gpu.texture.from_image(target_img)
-       
-        #target_img.gl_load()
-        #bgl.glActiveTexture(bgl.GL_TEXTURE0)
-        #bgl.glBindTexture(bgl.GL_TEXTURE_2D, target_img.bindcode)
-        shader.uniform_sampler("image", texture)
-        batch.draw(shader)
 
         # We need to backup and restore the MAG_FILTER to avoid messing up the Blender viewport
         #old_mag_filter = bgl.Buffer(bgl.GL_INT, 1)
@@ -707,7 +695,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         
         # Blender > 2.83 expects sRGB
         gamma_correct = bpy.app.version < (2, 83, 0)
-        VIEW3D_OP_SprytileGui.draw_full_tex_quad(quad_pos, projection_mat, 0, gamma_correct)
+        VIEW3D_OP_SprytileGui.draw_full_tex_quad(quad_pos, projection_mat, texture, gamma_correct)
         #bgl.glTexParameteriv(bgl.GL_TEXTURE_2D, bgl.GL_TEXTURE_MAG_FILTER, old_mag_filter)
 
         # Translate the gl context by grid matrix
@@ -882,7 +870,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
         # Draw the texture quad
         quad_pos = ((view_min.x, view_min.y), (view_max.x, view_min.y),
             (view_min.x, view_max.y), (view_max.x, view_max.y))
-        VIEW3D_OP_SprytileGui.draw_full_tex_quad(quad_pos, mvp_mat, 0)
+        VIEW3D_OP_SprytileGui.draw_full_tex_quad(quad_pos, mvp_mat, VIEW3D_OP_SprytileGui.texture)
         
         # Translate the gl context by grid matrix
         scale_factor = (view_size[0] / tex_size[0], view_size[1] / tex_size[1])
@@ -982,7 +970,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             vtxs.append((screen_verts[i][0], screen_verts[i][1]))
 
             if mod == 3 and is_quads:
-                VIEW3D_OP_SprytileGui.draw_full_tex_quad((vtxs[0], vtxs[3], vtxs[1], vtxs[2]), mvp_mat, 0, False, (uvs[0], uvs[3], uvs[1], uvs[2]), color)
+                VIEW3D_OP_SprytileGui.draw_full_tex_quad((vtxs[0], vtxs[3], vtxs[1], vtxs[2]), mvp_mat, VIEW3D_OP_SprytileGui.texture, False, (uvs[0], uvs[3], uvs[1], uvs[2]), color)
                 uvs.clear()
                 vtxs.clear()
 
@@ -993,7 +981,7 @@ class VIEW3D_OP_SprytileGui(bpy.types.Operator):
             vercol = (color,)*len(uvs)
             batch = batch_for_shader(image_shader, 'TRI_FAN', { "i_position": vtxs, "i_color": vercol, "i_uv": uvs})
             image_shader.uniform_float("u_modelViewProjectionMatrix", mvp_mat)
-            image_shader.uniform_int("u_image", 0)
+            image_shader.uniform_sampler("u_image", VIEW3D_OP_SprytileGui.texture)
             image_shader.uniform_float("u_correct", 1.0)
             batch.draw(image_shader)
 

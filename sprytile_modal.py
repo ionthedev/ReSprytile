@@ -10,13 +10,13 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import intersect_line_plane, distance_point_to_plane
 
 from rx import Observable
-from sprytile_tools.tool_build import ToolBuild
-from sprytile_tools.tool_paint import ToolPaint
-from sprytile_tools.tool_fill import ToolFill
-import sprytile_uv
-from sprytile_uv import UvDataLayers
-import sprytile_utils
-import sprytile_preview
+from .sprytile_tools.tool_build import ToolBuild
+from .sprytile_tools.tool_paint import ToolPaint
+from .sprytile_tools.tool_fill import ToolFill
+from . import sprytile_uv
+from .sprytile_uv import UvDataLayers
+from . import sprytile_utils
+from . import sprytile_preview
 
 
 class DataObjectDict(dict):

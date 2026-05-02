@@ -14,9 +14,9 @@ from mathutils.bvhtree import BVHTree
 from bpy.path import abspath
 from datetime import datetime
 from os import path
-import sprytile_modal
-import sprytile_preview
-import addon_updater_ops
+from . import sprytile_modal
+from . import sprytile_preview
+from . import addon_updater_ops
 
 
 def get_build_vertices(position, x_vector, y_vector, up_vector, right_vector):
